@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f13">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>GPS Street Map - Tablet</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a live tracking screen for a tablet - the map is everything, finger-sized controls float on it.
+   IDEA: a control-room tracking display with a single blip on a street map.
+   PICTURE: full-screen street map (OpenStreetMap / satellite) with GPS marker and track.
+   COLOUR and TYPE: dark glass panels, alarm-red blip and active states; Inter Tight + Inter.
+   LAYOUT: map fills the screen; status card top-left, zoom/location stack right, toolbar bottom. */
+:root{--acc:#e8251a;--panel:#0e1318e6;--ink:#eef1f3;--mute:#9aa4ad;--edge:#2a333c;
+  --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0b0f13;color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#map{position:fixed;inset:0;background:#0b0f13}
+.card{position:fixed;z-index:1000;background:var(--panel);border:1px solid var(--edge);border-radius:12px;backdrop-filter:blur(6px)}
+#info{top:calc(12px + var(--st));left:calc(12px + var(--sl));padding:12px 14px;width:min(320px,calc(100vw - 100px))}
+#info h1{font:600 18px/1.2 "Inter Tight",Inter,sans-serif;margin:0}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#conn{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:500;padding:4px 11px 4px 9px;border-radius:999px;white-space:nowrap;background:#ffffff14;color:var(--mute)}
+#conn i{width:11px;height:11px;border-radius:50%;background:#6b747c;flex:none}
+#conn.live{background:#1fbf5a26;color:#5ee38c}#conn.live i{background:#22d35f;box-shadow:0 0 8px #22d35f}
+#conn.wait{background:#f5a6232b;color:#ffc463}#conn.wait i{background:#f5a623}
+#conn.fail{background:#e8251a33;color:#ff8a80}#conn.fail i{background:#e8251a}
+@media (prefers-reduced-motion:no-preference){#conn.live i{animation:blink 1.2s ease-in-out infinite}@keyframes blink{50%{opacity:.45}}}
+.row{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row span:first-child{color:var(--mute)}
+#src{color:var(--mute);font-size:14px;margin-top:6px}
+#src.err{color:#ff8a80}
+#zoom{top:calc(12px + var(--st));right:calc(12px + var(--sr));display:flex;flex-direction:column}
+#zoom button{border:0;border-bottom:1px solid var(--edge);border-radius:0;width:56px;height:56px;padding:0;display:grid;place-items:center}
+#zoom button:first-child{border-radius:11px 11px 0 0}#zoom button:last-child{border-radius:0 0 11px 11px;border-bottom:0}
+#bLoc{color:var(--mute)}
+#bLoc[aria-pressed=true]{color:#fff;background:var(--acc)}
+#bar{left:calc(12px + var(--sl));right:calc(12px + var(--sr));bottom:calc(26px + var(--sb));padding:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#bFull{margin-left:auto}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:#1a2128;border:1px solid var(--edge);border-radius:10px;min-height:52px;padding:0 16px}
+button{cursor:pointer;display:inline-flex;align-items:center;gap:8px;touch-action:manipulation}
+button:active{background:#26303a}
+button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+svg{flex:none}
+.menuwrap{position:relative}
+.popmenu{position:absolute;bottom:calc(100% + 10px);left:0;z-index:10;display:flex;flex-direction:column;gap:4px;padding:8px;min-width:230px;
+  background:#0e1318f7;border:1px solid var(--edge);border-radius:12px;box-shadow:0 8px 24px #0009}
+.popmenu[hidden]{display:none}
+.popmenu>button{text-align:left;border-color:transparent;background:transparent;width:100%}
+.popmenu>button:active{background:#1a2128}
+#findMenu{min-width:260px}
+#findMenu input{width:100%}
+#findMenu label{font-size:14px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+#findMenu .go{justify-content:center;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:500}
+.tick{width:20px;height:20px}
+#bRec[aria-checked=false] .tick,.lay[aria-checked=false] .tick,#bKeep[aria-checked=false] .tick{visibility:hidden}
+.popmenu hr{border:0;border-top:1px solid var(--edge);margin:4px 0;width:100%}
+.minfo{font-size:14px;color:var(--mute);padding:2px 16px 6px}
+#mapMenu{min-width:280px}
+#shotCount{color:var(--mute)}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:2000;transition:opacity .35s}
+#gal{position:fixed;inset:0;z-index:3000;background:#07090cf5;display:flex;flex-direction:column;
+  padding:calc(16px + var(--st)) calc(max(2vw,12px) + var(--sr)) calc(16px + var(--sb)) calc(max(2vw,12px) + var(--sl))}
+#gal[hidden],#gView[hidden]{display:none}
+#gal header{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+#gal h2{font:600 22px/1.2 "Inter Tight",Inter,sans-serif;margin:0;flex:1}
+#gCount{color:var(--mute);font-weight:500}
+#gGrid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px;align-content:start}
+#gGrid button{padding:0;overflow:hidden;display:flex;flex-direction:column;align-items:stretch;text-align:left;height:auto;gap:0}
+#gGrid img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;background:#111}
+#gGrid span{padding:9px 11px;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+#gGrid p{color:var(--mute)}
+#gView{position:absolute;inset:0;background:#07090c;display:flex;flex-direction:column;
+  padding:calc(12px + var(--st)) calc(12px + var(--sr)) calc(12px + var(--sb)) calc(12px + var(--sl))}
+#gImg{flex:1;min-height:0;width:100%;object-fit:contain}
+.gv-bar{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;padding-top:10px}
+#gName{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums;padding:0 8px;flex-basis:100%;text-align:center}
+#msg{order:99;flex-basis:100%;text-align:center;color:var(--mute);font-size:14px}
+#msg:empty{display:none}
+.leaflet-control-attribution{font-size:11px}
+.dist-pop .leaflet-popup-content-wrapper{background:#0e1318f2;color:var(--ink);border:1px solid var(--edge);border-radius:12px;box-shadow:0 6px 18px #0008}
+.kml-pop .leaflet-popup-content{white-space:pre-line}
+.dist-pop .leaflet-popup-tip{background:#0e1318f2}
+.dist-pop .leaflet-popup-content{margin:10px 14px;font:16px/1.35 Inter,system-ui,sans-serif;text-align:center}
+.dist-pop b{font:600 22px/1.2 "Inter Tight",Inter,sans-serif;display:block;font-variant-numeric:tabular-nums}
+.dist-pop span{color:var(--mute);font-size:14px}
+.gps-dot{width:20px;height:20px;border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 0 0 2px #0006}
+.gps-dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;background:var(--acc);opacity:0}
+@media (prefers-reduced-motion:no-preference){.gps-dot::after{animation:p 1.6s ease-out infinite}@keyframes p{from{opacity:.7;transform:scale(1)}to{opacity:0;transform:scale(3)}}}
+/* portrait tablets and phones: tighter toolbar, labels shortened */
+@media (max-width:700px){#bar{gap:6px;padding:6px}button,select{padding:0 12px}.long{display:none}#info{width:calc(100vw - 100px)}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<input type="file" id="kmlIn" multiple hidden>
+<div id="flash"></div>
+
+<div id="gal" hidden role="dialog" aria-modal="true" aria-label="Snapshots">
+  <header><h2>Snapshots <span id="gCount"></span></h2><button id="gClose">Close</button></header>
+  <div id="gGrid"></div>
+  <div id="gView" hidden>
+    <img id="gImg" alt="">
+    <div class="gv-bar">
+      <span id="gName"></span>
+      <button id="gPrev" aria-label="Previous"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="gSave">Save to Downloads</button>
+      <button id="gShare" hidden>Share</button>
+      <button id="gDel">Delete</button>
+      <button id="gBack">Back to all</button>
+      <button id="gNext" aria-label="Next"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<section class="card" id="info" aria-live="polite">
+  <div class="head"><h1>GPS position</h1><span id="conn" role="status"><i></i><b id="connT" style="font-weight:500">Not connected</b></span></div>
+  <div class="row"><span>Latitude</span><span id="vLat">-</span></div>
+  <div class="row"><span>Longitude</span><span id="vLon">-</span></div>
+  <div class="row"><span>Speed</span><span id="vSpd">-</span></div>
+  <div class="row"><span>Zoom</span><span id="vZ">-</span></div>
+  <div id="src">Starting location...</div>
+</section>
+
+<div class="card" id="zoom">
+  <button id="zin" aria-label="Zoom in"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="zout" aria-label="Zoom out"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+  <button id="bLoc" aria-label="My location" aria-pressed="false"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+</div>
+
+<div class="card" id="bar">
+  <div class="menuwrap">
+    <button id="bMap" aria-haspopup="menu" aria-expanded="false"><span id="mapLbl">Street map</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
+    <div id="mapMenu" class="popmenu" role="menu" hidden>
+      <button id="mOsm" class="lay" data-l="osm" role="menuitemradio" aria-checked="true"><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#5ee38c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Street map</button>
+      <button id="mSat" class="lay" data-l="sat" role="menuitemradio" aria-checked="false"><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#5ee38c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Satellite</button>
+      <hr>
+      <button id="bKeep" role="menuitemcheckbox" aria-checked="true"><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#5ee38c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Keep viewed map squares</button>
+      <div id="tileInfo" class="minfo">Saved map squares: -</div>
+      <button id="bClearTiles" role="menuitem">Clear saved map squares</button>
+    </div>
+  </div>
+  <button id="bDemo">Demo<span class="long">&nbsp;drive</span></button>
+  <div class="menuwrap">
+    <button id="bTrack" aria-haspopup="menu" aria-expanded="false"><span id="trackLbl">Track</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
+    <div id="trackMenu" class="popmenu" role="menu" hidden>
+      <button id="bNewTrack" role="menuitem">New track</button>
+      <button id="bClear" role="menuitem">Clear track</button>
+      <button id="bRec" role="menuitemcheckbox" aria-checked="true"><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="#5ee38c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Record track</button>
+      <button id="bKml" role="menuitem">Save track as KML</button>
+      <button id="bMail" role="menuitem">Email track</button>
+      <button id="bLoadKml" role="menuitem">Load KML...</button>
+      <button id="bUnload" role="menuitem" hidden>Remove loaded tracks</button>
+    </div>
+  </div>
+  <div class="menuwrap">
+    <button id="bShots" aria-haspopup="menu" aria-expanded="false">Snapshots<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
+    <div id="shotMenu" class="popmenu" role="menu" hidden>
+      <button id="bSnap" role="menuitem">Take snapshot</button>
+      <button id="bGal" role="menuitem">View snapshots <span id="shotCount"></span></button>
+    </div>
+  </div>
+  <div class="menuwrap">
+    <button id="bFind" aria-haspopup="dialog" aria-expanded="false">Find<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
+    <div id="findMenu" class="popmenu" hidden>
+      <label>Latitude<input id="iLat" type="text" inputmode="decimal" placeholder="e.g. -33.9249" autocomplete="off"></label>
+      <label>Longitude<input id="iLon" type="text" inputmode="decimal" placeholder="e.g. 18.4241" autocomplete="off"></label>
+      <button id="bGo" class="go">Show on map</button>
+    </div>
+  </div>
+  <button id="bFull">Full screen</button>
+  <div id="msg" role="status"></div>
+</div>
+
+<script>
+function main(){
+const $=id=>document.getElementById(id);
+const msg=$("msg");
+function say(t){msg.textContent=t;clearTimeout(say.t);if(t)say.t=setTimeout(()=>msg.textContent="",6000)}
+
+
+// ---- Map squares kept on the tablet (browser storage) ----
+let keep=true;try{keep=localStorage.getItem("gpsMap.keepTiles")!=="off"}catch(e){}
+const MONTH=30*864e5;
+async function loadTile(img,url,key){
+  const hit=await tileGet(key).catch(()=>null);
+  if(hit&&Date.now()-hit.t<MONTH){img.src=URL.createObjectURL(hit.b);return}   // saved and fresh: no data used
+  try{
+    const r=await fetch(url,{mode:"cors"});if(!r.ok)throw 0;
+    const b=await r.blob();img.src=URL.createObjectURL(b);
+    if(keep)tilePut(key,b);
+  }catch(e){
+    if(hit)img.src=URL.createObjectURL(hit.b);  // offline: use the older saved copy
+    else img.src=url;                            // not saved: let it load (or fail) normally
+  }
+}
+const KeptTiles=L.TileLayer.extend({
+  createTile(coords,done){
+    const t=document.createElement("img");
+    L.DomEvent.on(t,"load",L.Util.bind(this._tileOnLoad,this,done,t));
+    L.DomEvent.on(t,"error",L.Util.bind(this._tileOnError,this,done,t));
+    t.alt="";t.setAttribute("role","presentation");
+    loadTile(t,this.getTileUrl(coords),this.options.id+"/"+coords.z+"/"+coords.x+"/"+coords.y);
+    return t;
+  }
+});
+const keptLayer=(url,o)=>{const l=new KeptTiles(url,o);l.on("tileunload",e=>{if(e.tile.src.startsWith("blob:"))URL.revokeObjectURL(e.tile.src)});return l};
+
+// ---- Map and tile sources ----
+const LAYERS={
+  osm:keptLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{id:"osm",maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}),
+  sat:keptLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{id:"sat",maxZoom:19,attribution:"Imagery &copy; Esri, Maxar, Earthstar Geographics"})
+};
+const map=L.map("map",{zoomControl:false,worldCopyJump:true,minZoom:2,maxZoom:19,tapTolerance:20}).setView([-33.9249,18.4241],12);
+let layer=LAYERS.osm.addTo(map);
+let tileErr=0;
+Object.values(LAYERS).forEach(l=>l.on("tileerror",()=>{if(++tileErr===4)say(navigator.onLine?"Map tiles aren't loading - check the internet connection.":"No connection - only saved map squares can be shown.")}));
+let layerName="osm";
+function setLayer(n){
+  layerName=n;map.removeLayer(layer);layer=LAYERS[n].addTo(map);tileErr=0;
+  document.querySelectorAll(".lay").forEach(b=>b.setAttribute("aria-checked",b.dataset.l===n));
+  $("mapLbl").textContent=n==="sat"?"Satellite":"Street map";
+  try{localStorage.setItem("gpsMap.layer",n)}catch(e){}
+}
+document.querySelectorAll(".lay").forEach(b=>b.onclick=()=>setLayer(b.dataset.l));
+try{const n=localStorage.getItem("gpsMap.layer");if(n&&LAYERS[n]&&n!=="osm")setLayer(n)}catch(e){}
+const showZ=()=>$("vZ").textContent=map.getZoom();
+map.on("zoomend",showZ);showZ();
+
+// ---- GPS marker, accuracy circle, track ----
+const marker=L.marker([0,0],{icon:L.divIcon({className:"",html:'<div class="gps-dot"></div>',iconSize:[20,20],iconAnchor:[10,10]}),interactive:false,keyboard:false});
+const acc=L.circle([0,0],{radius:0,color:"#e8251a",weight:1,fillOpacity:.12,interactive:false});
+const trail=L.polyline([],{color:"#e8251a",weight:5,opacity:.75,interactive:false}).addTo(map);
+let trackLog=[];
+let pos=null,follow=false,wantLoc=false,demoT=null,tracking=true;
+
+// ---- My Location: centre and follow; any drag hands control back ----
+function setFollow(on){
+  follow=on;$("bLoc").setAttribute("aria-pressed",on);
+  // while following, pinch zoom stays centred on you
+  map.touchZoom.disable();map.scrollWheelZoom.disable();
+  map.options.touchZoom=on?"center":true;map.options.scrollWheelZoom=on?"center":true;
+  map.touchZoom.enable();map.scrollWheelZoom.enable();
+  if(on&&pos)map.setView([pos.lat,pos.lon],Math.max(map.getZoom(),16),{animate:true});
+  else if(on)say("Waiting for a GPS position...");
+}
+map.on("dragstart",()=>{if(follow)setFollow(false)});
+$("bLoc").onclick=()=>{
+  if(follow)return setFollow(false);
+  if(srcKind==="none")return startDevice();
+  setFollow(true);
+};
+$("zin").onclick=()=>map.zoomIn();
+$("zout").onclick=()=>map.zoomOut();
+setFollow(false);
+
+// ---- Status light: green while fixes arrive, amber while waiting, red/grey when off ----
+let srcKind="none",lastFix=0,failText="";
+const STALE={device:15000,demo:3000};
+function setSource(kind){srcKind=kind;if(kind!=="none"){failText="";$("src").classList.remove("err")}lastFix=0;paintConn();keepAwake()}
+function paintConn(){
+  const c=$("conn"),t=$("connT");
+  if(srcKind==="none"){c.className=failText?"fail":"";t.textContent="Not connected";return}
+  const live=lastFix&&Date.now()-lastFix<STALE[srcKind];
+  c.className=live?"live":"wait";
+  t.textContent=live?(srcKind==="demo"?"Connected (demo)":"Connected"):lastFix?"Signal lost":"Connecting...";
+}
+setInterval(paintConn,1000);
+function fail(t){failText=t;const el=$("src");el.textContent=t;el.classList.add("err");setSource("none");failText=t;paintConn()}
+
+function update(lat,lon,spdKmh,src,accM){
+  if(!isFinite(lat)||!isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return;
+  pos={lat,lon};
+  const ll=[lat,lon];
+  if(!map.hasLayer(marker))marker.addTo(map);
+  marker.setLatLng(ll);
+  if(accM){acc.setLatLng(ll).setRadius(accM);if(!map.hasLayer(acc))acc.addTo(map)}else if(map.hasLayer(acc))map.removeLayer(acc);
+  const pts=trail.getLatLngs(),last=pts[pts.length-1];
+  if(tracking&&(!last||last.distanceTo(ll)>2)){trail.addLatLng(ll);trackLog.push([lat,lon,Date.now(),spdKmh]);if(pts.length>5000){trail.setLatLngs(pts.slice(-4000));trackLog=trackLog.slice(-4000)}}
+  $("vLat").textContent=lat.toFixed(5)+"°";
+  $("vLon").textContent=lon.toFixed(5)+"°";
+  $("vSpd").textContent=spdKmh==null?"-":spdKmh.toFixed(1)+" km/h";
+  if(src)$("src").textContent=src;
+  lastFix=Date.now();paintConn();
+  if(wantLoc){wantLoc=false;setFollow(true)}
+  else if(follow)map.panTo(ll,{animate:true,duration:.4});
+}
+
+// ---- Tablet GPS (starts automatically) ----
+let watchId=null;
+function startDevice(){
+  if(!window.isSecureContext){fail("Location needs a secure address (https:// or localhost). See the set-up notes.");return}
+  if(!navigator.geolocation){fail("This browser has no location service.");return}
+  stopDemo(true);
+  if(watchId!=null)navigator.geolocation.clearWatch(watchId);
+  wantLoc=true;setSource("device");$("src").textContent="Finding your location...";
+  watchId=navigator.geolocation.watchPosition(
+    p=>{const s=p.coords.speed;update(p.coords.latitude,p.coords.longitude,s==null?null:s*3.6,"Tablet GPS, accurate to "+Math.round(p.coords.accuracy)+" m",p.coords.accuracy)},
+    e=>{
+      if(e.code===1){navigator.geolocation.clearWatch(watchId);watchId=null;fail("Location permission is off - allow it for this site in Chrome, then tap the location button.")}
+      else if(!lastFix)$("src").textContent=e.code===3?"Still looking for a GPS fix - works best outdoors.":"Location unavailable: "+e.message;
+    },
+    {enableHighAccuracy:true,maximumAge:0,timeout:30000});
+}
+
+// ---- Keep the screen awake while tracking ----
+let wake=null;
+async function keepAwake(){
+  const want=srcKind!=="none"&&document.visibilityState==="visible";
+  try{
+    if(want&&!wake&&"wakeLock" in navigator){wake=await navigator.wakeLock.request("screen");wake.addEventListener("release",()=>{wake=null})}
+    else if(!want&&wake){await wake.release();wake=null}
+  }catch(e){}
+}
+document.addEventListener("visibilitychange",keepAwake);
+
+// ---- Full screen ----
+const fsEl=document.documentElement;
+function fsOn(){return !!document.fullscreenElement}
+$("bFull").onclick=async()=>{
+  try{fsOn()?await document.exitFullscreen():await fsEl.requestFullscreen({navigationUI:"hide"})}
+  catch(e){say("Full screen isn't available here - use Chrome's menu and 'Add to Home screen' for a full-screen app.")}
+};
+document.addEventListener("fullscreenchange",()=>{$("bFull").textContent=fsOn()?"Exit full screen":"Full screen";setTimeout(()=>map.invalidateSize(),200)});
+if(!fsEl.requestFullscreen)$("bFull").hidden=true;
+
+// ---- Find coordinates: moves the view and drops a blue pin ----
+const pin=L.circleMarker([0,0],{radius:9,color:"#fff",weight:2,fillColor:"#2f7bff",fillOpacity:1,interactive:false});
+$("bGo").onclick=()=>{
+  const la=parseFloat($("iLat").value.replace(",",".")),lo=parseFloat($("iLon").value.replace(",","."));
+  if(!isFinite(la)||!isFinite(lo)||Math.abs(la)>90||Math.abs(lo)>180){say("Type a latitude (-90 to 90) and longitude (-180 to 180) first.");return}
+  closeMenus();document.activeElement?.blur();
+  setFollow(false);pin.setLatLng([la,lo]);if(!map.hasLayer(pin))pin.addTo(map);
+  map.setView([la,lo],Math.max(map.getZoom(),15));
+  say("Showing "+la.toFixed(5)+", "+lo.toFixed(5)+" (blue pin). Tap the location button to go back to your GPS.");
+};
+[$("iLat"),$("iLon")].forEach(i=>i.addEventListener("keydown",e=>{if(e.key==="Enter")$("bGo").click()}));
+
+// ---- Demo drive: a smooth simulated drive around where you are ----
+function makeLoop(c){
+  const n=8+Math.floor(Math.random()*3),pts=[c],rot=Math.random()*360;
+  for(let k=1;k<n;k++){
+    const ang=(rot+k*360/n)*Math.PI/180,rad=600+Math.random()*800;
+    pts.push([c[0]+rad*Math.cos(ang)/111320,c[1]+rad*Math.sin(ang)/(111320*Math.cos(c[0]*Math.PI/180))]);
+  }
+  return pts;
+}
+const M_PER_DEG=111320;
+function distM(a,b){const x=(b[1]-a[1])*Math.cos((a[0]+b[0])/2*Math.PI/180),y=b[0]-a[0];return Math.hypot(x,y)*M_PER_DEG}
+function bearing(a,b){const x=(b[1]-a[1])*Math.cos(a[0]*Math.PI/180),y=b[0]-a[0];return (Math.atan2(x,y)*180/Math.PI+360)%360}
+const wrap=d=>((d+540)%360)-180;
+function stopDemo(quiet){
+  if(!demoT)return;
+  clearInterval(demoT);demoT=null;$("bDemo").setAttribute("aria-pressed",false);
+  if(srcKind!=="demo")return;
+  setTrack([]);
+  if(!quiet)startDevice(); // back to the tablet's own GPS
+}
+$("bDemo").onclick=()=>{
+  if(demoT){stopDemo();return}
+  if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null}
+  setTrack([]);$("bDemo").setAttribute("aria-pressed",true);wantLoc=true;
+  const c=map.getCenter(),start=pos?[pos.lat,pos.lon]:[c.lat,c.lng];
+  const route=makeLoop(start);
+  setSource("demo");
+  const car={p:[...route[0]],wp:1,hdg:bearing(route[0],route[1]),spd:0,target:40,wobble:0};
+  const DT=0.5;
+  demoT=setInterval(()=>{
+    const goal=route[car.wp];
+    const turn=wrap(bearing(car.p,goal)-car.hdg);
+    car.wobble=car.wobble*0.9+(Math.random()-0.5)*1.2;
+    car.hdg=(car.hdg+Math.max(-7,Math.min(7,turn*0.18+car.wobble))+360)%360;
+    if(Math.random()<0.03)car.target=30+Math.random()*30;
+    const want=Math.abs(turn)>50?18:Math.abs(turn)>25?28:car.target;
+    car.spd+=(want-car.spd)*0.08;
+    const d=car.spd/3.6*DT,h=car.hdg*Math.PI/180;
+    car.p=[car.p[0]+d*Math.cos(h)/M_PER_DEG,car.p[1]+d*Math.sin(h)/(M_PER_DEG*Math.cos(car.p[0]*Math.PI/180))];
+    if(distM(car.p,goal)<35)car.wp=(car.wp+1)%route.length;
+    update(car.p[0],car.p[1],car.spd,"Demo drive (simulated)",8);
+  },DT*1000);
+};
+
+
+// ---- Track as KML: save, or email it ----
+function setTrack(pts){trail.setLatLngs(pts);trackLog=pts.map(p=>[p[0],p[1],Date.now(),null])}
+function trackStats(){
+  let d=0,max=0;
+  for(let i=1;i<trackLog.length;i++)d+=L.latLng(trackLog[i-1][0],trackLog[i-1][1]).distanceTo([trackLog[i][0],trackLog[i][1]]);
+  trackLog.forEach(p=>{if(p[3]!=null&&p[3]>max)max=p[3]});
+  const secs=trackLog.length>1?(trackLog[trackLog.length-1][2]-trackLog[0][2])/1000:0;
+  return {d,max,secs};
+}
+function hms(s){s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+"h ":"")+m+"m "+x+"s"}
+function trackKML(){
+  const z=n=>String(n).padStart(2,"0"),t0=new Date(trackLog[0][2]),t1=new Date(trackLog[trackLog.length-1][2]);
+  const nice=d=>`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+  const st=trackStats(),name="GPS track "+nice(t0);
+  const desc=`Start: ${nice(t0)}<br>End: ${nice(t1)}<br>Distance: ${fmtDist(st.d)}<br>Duration: ${hms(st.secs)}`+(st.max?`<br>Top speed: ${st.max.toFixed(1)} km/h`:"")+`<br>Points: ${trackLog.length}`;
+  const coords=trackLog.map(p=>p[1].toFixed(6)+","+p[0].toFixed(6)+",0").join("\n          ");
+  const pt=(n,p,ic)=>`    <Placemark><name>${n}</name><styleUrl>#${ic}</styleUrl><Point><coordinates>${p[1].toFixed(6)},${p[0].toFixed(6)},0</coordinates></Point></Placemark>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${name}</name>
+    <Style id="line"><LineStyle><color>ff1a25e8</color><width>4</width></LineStyle></Style>
+    <Style id="start"><IconStyle><color>ff5fd322</color><Icon><href>http://maps.google.com/mapfiles/kml/paddle/grn-circle.png</href></Icon></IconStyle></Style>
+    <Style id="end"><IconStyle><color>ff1a25e8</color><Icon><href>http://maps.google.com/mapfiles/kml/paddle/red-square.png</href></Icon></IconStyle></Style>
+    <Placemark>
+      <name>${name}</name>
+      <description><![CDATA[${desc}]]></description>
+      <TimeSpan><begin>${t0.toISOString()}</begin><end>${t1.toISOString()}</end></TimeSpan>
+      <styleUrl>#line</styleUrl>
+      <LineString>
+        <tessellate>1</tessellate>
+        <coordinates>
+          ${coords}
+        </coordinates>
+      </LineString>
+    </Placemark>
+${pt("Start",trackLog[0],"start")}
+${pt("End",trackLog[trackLog.length-1],"end")}
+  </Document>
+</kml>`;
+}
+function kmlFile(){
+  const d=new Date(trackLog[0][2]),z=n=>String(n).padStart(2,"0");
+  const name=`gps-track-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.kml`;
+  return {name,blob:new Blob([trackKML()],{type:"application/vnd.google-earth.kml+xml"})};
+}
+function haveTrack(){if(trackLog.length<2){say("No track recorded yet - drive a little first.");return false}return true}
+function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$("bKml").onclick=()=>{if(!haveTrack())return;const k=kmlFile();download(k.name,k.blob);say("Saved "+k.name+" to your Downloads folder.")};
+$("bMail").onclick=async()=>{
+  if(!haveTrack())return;
+  const k=kmlFile(),st=trackStats();
+  // 1. Share sheet with the file attached (Android: Gmail, WhatsApp...), where the browser allows .kml
+  for(const type of ["application/vnd.google-earth.kml+xml","application/xml","text/plain"]){
+    const f=new File([k.blob],k.name,{type});
+    let ok=false;try{ok=!!(navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){}
+    if(ok){try{await navigator.share({files:[f],title:k.name,text:"GPS track - "+fmtDist(st.d)+", "+hms(st.secs)})}catch(e){}return}
+  }
+  // 2. Otherwise: save the file and open a new email ready for it to be attached
+  download(k.name,k.blob);
+  const body=`GPS track attached (${k.name}).\n\nDistance: ${fmtDist(st.d)}\nDuration: ${hms(st.secs)}`+(st.max?`\nTop speed: ${st.max.toFixed(1)} km/h`:"")+`\n\nOpen it in Google Earth, or import it into Google My Maps.`;
+  location.href="mailto:?subject="+encodeURIComponent("GPS track "+k.name.slice(10,23))+"&body="+encodeURIComponent(body);
+  say("Saved "+k.name+" to Downloads - attach it to the email that just opened.");
+};
+
+
+// ---- Load KML: show saved tracks alongside the live one ----
+const loaded=L.layerGroup().addTo(map);
+const KCOL=["#2f7bff","#ff9f1a","#b04dff","#00c2a8","#ffd400"];let kNext=0,kCount=0;
+function kText(el,tag){const n=el.getElementsByTagName(tag)[0];return n?n.textContent.trim():""}
+function kCoords(text){return text.trim().split(/\s+/).map(t=>t.split(",").map(Number)).filter(c=>isFinite(c[0])&&isFinite(c[1])).map(c=>[c[1],c[0]])}
+function plainDesc(html){const d=document.createElement("div");d.innerHTML=html.replace(/<br\s*\/?>/gi,"\n");return d.textContent.trim()}
+function showKml(text,fileName){
+  const doc=new DOMParser().parseFromString(text,"application/xml");
+  if(doc.getElementsByTagName("parsererror").length)throw new Error("not a readable KML file");
+  const col=KCOL[kNext++%KCOL.length],group=L.featureGroup();let lines=0,points=0;
+  const docName=kText(doc,"name")||fileName;
+  for(const pm of doc.getElementsByTagName("Placemark")){
+    const name=kText(pm,"name"),desc=plainDesc(kText(pm,"description"));
+    const pop=(name||docName)+(desc?"\n"+desc:"");
+    // lines: LineString / LinearRing coordinates, and Google gx:Track points
+    const segs=[];
+    for(const ls of [...pm.getElementsByTagName("LineString"),...pm.getElementsByTagName("LinearRing")])segs.push(kCoords(kText(ls,"coordinates")));
+    const gx=[...pm.getElementsByTagNameNS("*","coord")].map(c=>c.textContent.trim().split(/\s+/).map(Number)).filter(c=>isFinite(c[0])&&isFinite(c[1])).map(c=>[c[1],c[0]]);
+    if(gx.length)segs.push(gx);
+    for(const seg of segs){
+      if(seg.length<2)continue;lines++;
+      const pl=L.polyline(seg,{color:col,weight:5,opacity:.85});
+      pl.on("click",e=>{L.DomEvent.stopPropagation(e);L.popup({className:"dist-pop kml-pop",autoPan:true}).setLatLng(e.latlng).setContent("").openOn(map).getElement().querySelector(".leaflet-popup-content").textContent=pop});
+      group.addLayer(pl);
+      group.addLayer(L.circleMarker(seg[0],{radius:8,color:"#fff",weight:2,fillColor:"#22d35f",fillOpacity:1,interactive:false}));
+      group.addLayer(L.circleMarker(seg[seg.length-1],{radius:8,color:"#fff",weight:2,fillColor:col,fillOpacity:1,interactive:false}));
+    }
+    // single points that aren't our own Start/End markers
+    for(const pt of pm.getElementsByTagName("Point")){
+      if(/^(start|end)$/i.test(name))continue;
+      const c=kCoords(kText(pt,"coordinates"))[0];if(!c)continue;points++;
+      const m=L.circleMarker(c,{radius:7,color:"#fff",weight:2,fillColor:col,fillOpacity:1});
+      m.on("click",e=>{L.DomEvent.stopPropagation(e);L.popup({className:"dist-pop kml-pop"}).setLatLng(c).setContent("").openOn(map).getElement().querySelector(".leaflet-popup-content").textContent=pop});
+      group.addLayer(m);
+    }
+  }
+  if(!lines&&!points)throw new Error("no tracks or places found in it");
+  group.addTo(loaded);kCount++;$("bUnload").hidden=false;
+  return {group,name:docName,lines,points};
+}
+$("bLoadKml").onclick=()=>{$("kmlIn").value="";$("kmlIn").click()};
+$("kmlIn").onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  let bounds=null,ok=[],bad=[];
+  for(const f of files){
+    try{
+      if(/\.kmz$/i.test(f.name))throw new Error("KMZ (zipped) files aren't supported - save it as .kml");
+      const res=showKml(await f.text(),f.name);ok.push(res.name);
+      const b=res.group.getBounds();bounds=bounds?bounds.extend(b):L.latLngBounds(b.getSouthWest(),b.getNorthEast());
+    }catch(err){bad.push(f.name+": "+err.message)}
+  }
+  if(bounds){setFollow(false);map.fitBounds(bounds.pad(0.1),{maxZoom:17})}
+  say((ok.length?"Loaded "+ok.join(", ")+". Tap a line for its details.":"")+(bad.length?" Couldn't load "+bad.join("; "):""));
+};
+$("bUnload").onclick=()=>{loaded.clearLayers();kCount=0;kNext=0;$("bUnload").hidden=true;map.closePopup();say("Loaded tracks removed.")};
+
+// ---- Track: new, clear, record on/off (remembered) ----
+try{tracking=localStorage.getItem("gpsMap.track")!=="off"}catch(e){}
+function showTracking(){
+  $("bRec").setAttribute("aria-checked",tracking);
+  $("trackLbl").textContent=tracking?"Track":"Track (off)";
+  if(tracking){if(!map.hasLayer(trail))trail.addTo(map)}else if(map.hasLayer(trail))map.removeLayer(trail);
+}
+$("bNewTrack").onclick=()=>{tracking=true;try{localStorage.setItem("gpsMap.track","on")}catch(e){}
+  setTrack(pos?[[pos.lat,pos.lon]]:[]);showTracking();say("New track started.")};
+$("bClear").onclick=()=>{setTrack(tracking&&pos?[[pos.lat,pos.lon]]:[]);say("Track cleared.")};
+$("bRec").onclick=()=>{
+  tracking=!tracking;try{localStorage.setItem("gpsMap.track",tracking?"on":"off")}catch(e){}
+  if(tracking)setTrack(pos?[[pos.lat,pos.lon]]:[]);
+  showTracking();say(tracking?"Recording the track.":"Track recording is off.");
+};
+showTracking();
+
+// ---- Tap the map: straight-line distance from your position ----
+const distLine=L.polyline([],{color:"#ffffff",weight:3,opacity:.9,dashArray:"8 8",interactive:false});
+let distTimer=null;
+function fmtDist(m){return m<1000?Math.round(m)+" m":m<10000?(m/1000).toFixed(2)+" km":(m/1000).toFixed(1)+" km"}
+function compass(deg){return["N","NE","E","SE","S","SW","W","NW"][Math.round(deg/45)%8]}
+map.on("click",e=>{
+  if(anyMenuOpen())return; // the tap was just closing a menu
+  clearTimeout(distTimer);
+  if(!pos){L.popup({className:"dist-pop",closeButton:false,autoPan:false}).setLatLng(e.latlng)
+    .setContent("<span>No GPS position yet</span>").openOn(map);distTimer=setTimeout(()=>map.closePopup(),2500);return}
+  const from=L.latLng(pos.lat,pos.lon),to=e.latlng,m=from.distanceTo(to);
+  const y=Math.sin((to.lng-from.lng)*Math.PI/180)*Math.cos(to.lat*Math.PI/180),
+        x=Math.cos(from.lat*Math.PI/180)*Math.sin(to.lat*Math.PI/180)-Math.sin(from.lat*Math.PI/180)*Math.cos(to.lat*Math.PI/180)*Math.cos((to.lng-from.lng)*Math.PI/180);
+  const brg=(Math.atan2(y,x)*180/Math.PI+360)%360;
+  distLine.setLatLngs([from,to]);if(!map.hasLayer(distLine))distLine.addTo(map);
+  L.popup({className:"dist-pop",closeButton:false,autoPan:false}).setLatLng(to)
+    .setContent(`<b>${fmtDist(m)}</b><span>${Math.round(brg)}° ${compass(brg)} from you</span>`).openOn(map);
+  distTimer=setTimeout(()=>{map.closePopup();map.removeLayer(distLine)},4000);
+});
+
+// ---- Snapshots are kept on the tablet (browser storage) ----
+const DB={db:null};
+function openDB(){
+  if(DB.db)return Promise.resolve(DB.db);
+  return new Promise((res,rej)=>{
+    const r=indexedDB.open("gpsMapSnapshots",1);
+    r.onupgradeneeded=()=>r.result.createObjectStore("shots",{keyPath:"name"});
+    r.onsuccess=()=>{DB.db=r.result;res(DB.db)};r.onerror=()=>rej(r.error);
+  });
+}
+async function dbDo(mode,fn){const db=await openDB();return new Promise((res,rej)=>{const tx=db.transaction("shots",mode),st=tx.objectStore("shots");const r=fn(st);tx.oncomplete=()=>res(r&&r.result);tx.onerror=()=>rej(tx.error)})}
+const putShot=(name,blob)=>dbDo("readwrite",st=>st.put({name,blob}));
+const delShot=name=>dbDo("readwrite",st=>st.delete(name));
+const listShots=()=>dbDo("readonly",st=>st.getAll());
+
+function waitTiles(){return new Promise(res=>{if(!layer.isLoading())return res();const t=setTimeout(res,4000);layer.once("load",()=>{clearTimeout(t);res()})})}
+function drawRing(ctx,lls){lls.forEach((ll,i)=>{const p=map.latLngToContainerPoint(ll);i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)})}
+function rings(a){return !a.length?[]:(a[0] instanceof L.LatLng?[a]:a.flatMap(rings))}
+function stamp(){const d=new Date(),z=n=>String(n).padStart(2,"0");return{file:`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`,text:`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`}}
+$("bSnap").onclick=async()=>{
+  say("Taking snapshot...");
+  try{
+    await waitTiles();
+    const el=map.getContainer(),box=el.getBoundingClientRect(),W=box.width,H=box.height,dpr=Math.min(window.devicePixelRatio||1,2);
+    const c=document.createElement("canvas");c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);
+    const ctx=c.getContext("2d");ctx.scale(dpr,dpr);
+    ctx.fillStyle="#0b0f13";ctx.fillRect(0,0,W,H);
+    for(const img of layer.getContainer().querySelectorAll("img.leaflet-tile-loaded")){
+      const r=img.getBoundingClientRect();
+      if(r.right<box.left||r.left>box.right||r.bottom<box.top||r.top>box.bottom)continue;
+      ctx.drawImage(img,r.left-box.left,r.top-box.top,r.width,r.height);
+    }
+    map.eachLayer(l=>{
+      if(!(l instanceof L.Path)||!l._map)return;
+      const o=l.options;ctx.save();
+      ctx.lineJoin=o.lineJoin||"round";ctx.lineCap=o.lineCap||"round";ctx.lineWidth=o.weight;
+      ctx.strokeStyle=o.color;ctx.fillStyle=o.fillColor||o.color;
+      if(o.dashArray)ctx.setLineDash(String(o.dashArray).split(/[ ,]+/).map(Number));
+      ctx.beginPath();
+      if(l instanceof L.CircleMarker){const p=map.latLngToContainerPoint(l.getLatLng());ctx.arc(p.x,p.y,l._radius!=null?l._radius:l.getRadius(),0,Math.PI*2)}
+      else{for(const ring of rings(l.getLatLngs())){drawRing(ctx,ring);if(l instanceof L.Polygon)ctx.closePath()}}
+      if(o.fill){ctx.globalAlpha=o.fillOpacity;ctx.fill()}
+      if(o.stroke!==false){ctx.globalAlpha=o.opacity;ctx.stroke()}
+      ctx.restore();
+    });
+    if(map.hasLayer(marker)){const p=map.latLngToContainerPoint(marker.getLatLng());
+      ctx.beginPath();ctx.arc(p.x,p.y,12,0,Math.PI*2);ctx.fillStyle="#0006";ctx.fill();
+      ctx.beginPath();ctx.arc(p.x,p.y,10,0,Math.PI*2);ctx.fillStyle="#fff";ctx.fill();
+      ctx.beginPath();ctx.arc(p.x,p.y,7,0,Math.PI*2);ctx.fillStyle="#e8251a";ctx.fill()}
+    const st=stamp(),lines=[st.text];
+    if(pos)lines.push(`${pos.lat.toFixed(5)}°, ${pos.lon.toFixed(5)}°   ${$("vSpd").textContent}`);
+    lines.push("Zoom "+map.getZoom()+" - "+$("mapLbl").textContent);
+    ctx.font="600 14px Inter, system-ui, sans-serif";
+    const bw=Math.max(...lines.map(t=>ctx.measureText(t).width))+24,bh=lines.length*20+14;
+    ctx.fillStyle="#0e1318d9";ctx.beginPath();(ctx.roundRect?ctx.roundRect(12,H-bh-12,bw,bh,8):ctx.rect(12,H-bh-12,bw,bh));ctx.fill();
+    ctx.fillStyle="#eef1f3";lines.forEach((t,i)=>ctx.fillText(t,24,H-bh-12+24+i*20));
+    const credit=layer.getAttribution().replace(/<[^>]+>/g,"").replace(/&copy;/g,"(c)");
+    ctx.font="11px Inter, system-ui, sans-serif";const cw=ctx.measureText(credit).width+12;
+    ctx.fillStyle="#ffffffcc";ctx.fillRect(W-cw,H-18,cw,18);ctx.fillStyle="#333";ctx.fillText(credit,W-cw+6,H-5);
+    const blob=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error("toBlob")),"image/png"));
+    await putShot(`gps-snapshot-${st.file}.png`,blob);
+    const f=$("flash");f.style.transition="none";f.style.opacity=".8";requestAnimationFrame(()=>{f.style.transition="";f.style.opacity="0"});
+    say("Snapshot saved - see Snapshots, View snapshots.");
+  }catch(e){say(e.name==="SecurityError"?"The map tiles blocked the snapshot - reload the page and try again.":"Snapshot failed: "+(e.message||e))}
+};
+
+// ---- Pop-up menus (Track, Snapshots, Find) ----
+const MENUS=[
+  {btn:"bMap",menu:"mapMenu",closeOnPick:false,onOpen(){showTileInfo()}},
+  {btn:"bTrack",menu:"trackMenu",closeOnPick:true},
+  {btn:"bShots",menu:"shotMenu",closeOnPick:true,onOpen(){$("shotCount").textContent="";listShots().then(l=>$("shotCount").textContent="("+l.length+")").catch(()=>{})}},
+  {btn:"bFind",menu:"findMenu",closeOnPick:false,onOpen(){$("iLat").focus()}}
+];
+function anyMenuOpen(){return MENUS.some(m=>!$(m.menu).hidden)}
+function menu(m,open){
+  $(m.menu).hidden=!open;$(m.btn).setAttribute("aria-expanded",open);
+  if(open){MENUS.forEach(o=>{if(o!==m)menu(o,false)});m.onOpen&&m.onOpen()}
+}
+function closeMenus(){MENUS.forEach(m=>menu(m,false))}
+MENUS.forEach(m=>{
+  $(m.btn).onclick=e=>{e.stopPropagation();menu(m,$(m.menu).hidden)};
+  if(m.closeOnPick)$(m.menu).addEventListener("click",e=>{if(e.target.closest("button"))menu(m,false)});
+});
+document.addEventListener("click",e=>{if(!e.target.closest(".menuwrap"))setTimeout(closeMenus,0)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenus()});
+
+// ---- Snapshot gallery ----
+let shots=[],cur=-1,urls=[];
+const gal=$("gal"),esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pretty=n=>{const m=n.match(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/);return m?`${m[1]}-${m[2]}-${m[3]}  ${m[4]}:${m[5]}:${m[6]}`:n};
+async function loadShots(){
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  try{shots=(await listShots()).sort((a,b)=>b.name.localeCompare(a.name))}
+  catch(e){$("gGrid").innerHTML="<p>Snapshots can't be stored in this browser.</p>";return}
+  shots.forEach(s=>{s.url=URL.createObjectURL(s.blob);urls.push(s.url)});
+  $("gCount").textContent="("+shots.length+")";
+  $("gGrid").innerHTML=shots.length?shots.map((s,i)=>`<button data-i="${i}"><img loading="lazy" src="${s.url}" alt="Snapshot ${esc(pretty(s.name))}"><span>${esc(pretty(s.name))}</span></button>`).join(""):"<p>No snapshots yet - use Snapshots, Take snapshot on the map.</p>";
+}
+function view(i){
+  if(!shots.length){$("gView").hidden=true;cur=-1;return}
+  cur=(i+shots.length)%shots.length;
+  $("gImg").src=shots[cur].url;$("gImg").alt="Snapshot "+pretty(shots[cur].name);
+  $("gName").textContent=pretty(shots[cur].name)+"   ("+(cur+1)+" of "+shots.length+")";$("gView").hidden=false;
+}
+const canShare=f=>{try{return !!(navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){return false}};
+$("bGal").onclick=async()=>{gal.hidden=false;$("gView").hidden=true;cur=-1;await loadShots()};
+$("gClose").onclick=()=>{gal.hidden=true};
+$("gGrid").onclick=e=>{const b=e.target.closest("button[data-i]");if(b)view(+b.dataset.i)};
+$("gBack").onclick=()=>{$("gView").hidden=true;cur=-1};
+$("gPrev").onclick=()=>view(cur-1);
+$("gNext").onclick=()=>view(cur+1);
+$("gSave").onclick=()=>{
+  const s=shots[cur];if(!s)return;
+  const a=document.createElement("a");a.href=s.url;a.download=s.name;document.body.appendChild(a);a.click();a.remove();
+  say("Saved to the tablet's Downloads folder.");
+};
+$("gShare").hidden=!canShare(new File([new Blob()],"x.png",{type:"image/png"}));
+$("gShare").onclick=async()=>{
+  const s=shots[cur];if(!s)return;
+  const f=new File([s.blob],s.name,{type:"image/png"});
+  try{await navigator.share({files:[f],title:"GPS map snapshot"})}catch(e){}
+};
+let delArm=0;
+$("gDel").onclick=async()=>{
+  if(Date.now()-delArm>3000){delArm=Date.now();$("gDel").textContent="Tap again to delete";setTimeout(()=>$("gDel").textContent="Delete",3000);return}
+  delArm=0;$("gDel").textContent="Delete";
+  try{await delShot(shots[cur].name)}catch(e){return}
+  const keep=cur;await loadShots();if(shots.length)view(Math.min(keep,shots.length-1));else{$("gView").hidden=true;cur=-1}
+};
+// swipe left/right between snapshots
+let sx=null;
+$("gImg").addEventListener("touchstart",e=>{sx=e.touches[0].clientX},{passive:true});
+$("gImg").addEventListener("touchend",e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>60)view(cur+(dx<0?1:-1))});
+// Android back button closes the gallery instead of leaving the page
+$("bGal").addEventListener("click",()=>history.pushState({gal:1},""));
+window.addEventListener("popstate",()=>{if(!gal.hidden){if(cur>=0){$("gView").hidden=true;cur=-1;history.pushState({gal:1},"")}else gal.hidden=true}});
+
+// ---- Offline settings (Map menu) ----
+function showKeep(){$("bKeep").setAttribute("aria-checked",keep)}
+async function showTileInfo(){
+  const el=$("tileInfo");
+  try{
+    const n=await tileCount();
+    let mb="";try{const e=await navigator.storage.estimate();mb=", about "+Math.round((e.usage||0)/1048576)+" MB used"}catch(e){}
+    el.textContent="Saved map squares: "+n.toLocaleString()+mb;
+  }catch(e){el.textContent="Saving map squares isn't possible in this browser."}
+}
+$("bKeep").onclick=async()=>{
+  keep=!keep;try{localStorage.setItem("gpsMap.keepTiles",keep?"on":"off")}catch(e){}
+  showKeep();if(keep)try{await navigator.storage?.persist?.()}catch(e){}
+  say(keep?"Map squares you view will be kept for offline use.":"New map squares won't be kept (saved ones stay until you clear them).");
+};
+let clrArm=0;
+$("bClearTiles").onclick=async()=>{
+  const b=$("bClearTiles");
+  if(Date.now()-clrArm>3000){clrArm=Date.now();b.textContent="Tap again to clear";setTimeout(()=>b.textContent="Clear saved map squares",3000);return}
+  clrArm=0;b.textContent="Clear saved map squares";
+  try{await tileClear()}catch(e){}
+  showTileInfo();say("Saved map squares cleared.");
+};
+showKeep();if(keep)navigator.storage?.persist?.().catch(()=>{});
+function netNote(){if(!navigator.onLine)say("No connection - GPS still works, and saved map squares are shown.")}
+window.addEventListener("offline",netNote);
+window.addEventListener("online",()=>say("Back online."));
+netNote();
+
+// ---- Start ----
+startDevice();
+}
+
+// ================= Offline storage + start-up =================
+// One browser database holds the map library (so the page opens with no signal)
+// and the map squares you have viewed.
+const ODB={db:null};
+function odb(){
+  if(ODB.db)return Promise.resolve(ODB.db);
+  return new Promise((res,rej)=>{
+    const q=indexedDB.open("gpsMapOffline",1);
+    q.onupgradeneeded=()=>{const d=q.result;d.createObjectStore("lib");d.createObjectStore("tiles",{keyPath:"k"}).createIndex("t","t")};
+    q.onsuccess=()=>{ODB.db=q.result;res(ODB.db)};q.onerror=()=>rej(q.error);
+  });
+}
+async function oreq(store,mode,fn){const d=await odb();return new Promise((res,rej)=>{const tx=d.transaction(store,mode),q=fn(tx.objectStore(store));tx.oncomplete=()=>res(q&&q.result);tx.onerror=()=>rej(tx.error)})}
+const libGet=k=>oreq("lib","readonly",s=>s.get(k));
+const libPut=(k,v)=>oreq("lib","readwrite",s=>s.put(v,k));
+const tileGet=k=>oreq("tiles","readonly",s=>s.get(k));
+const tileCount=()=>oreq("tiles","readonly",s=>s.count());
+const tileClear=()=>oreq("tiles","readwrite",s=>s.clear());
+const MAX_TILES=15000;let puts=0;
+function tilePut(k,b){
+  oreq("tiles","readwrite",s=>s.put({k,b,t:Date.now()})).catch(()=>{});
+  if(++puts%200===0)trimTiles();
+}
+async function trimTiles(){
+  const n=await tileCount().catch(()=>0);if(n<=MAX_TILES)return;
+  let extra=n-MAX_TILES;const d=await odb();
+  const cur=d.transaction("tiles","readwrite").objectStore("tiles").index("t").openCursor();
+  cur.onsuccess=()=>{const c=cur.result;if(c&&extra-->0){c.delete();c.continue()}};
+}
+const LEAFLET="https://unpkg.com/leaflet@1.9.4/dist/leaflet";
+async function fetchText(u){const a=new AbortController(),t=setTimeout(()=>a.abort(),10000);try{const r=await fetch(u,{signal:a.signal});if(!r.ok)throw 0;return await r.text()}finally{clearTimeout(t)}}
+async function boot(){
+  // offline helper: keeps this page so it opens with no signal (map squares and the
+  // map program are kept by the page itself)
+  if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("sw.js").catch(e=>console.warn("Offline helper not started:",e));
+  let js=null,css=null;
+  try{js=await libGet("leaflet.js");css=await libGet("leaflet.css")}catch(e){}
+  if(!js||!css){
+    // first run: download the map library once and keep it
+    try{[js,css]=await Promise.all([fetchText(LEAFLET+".js"),fetchText(LEAFLET+".css")]);libPut("leaflet.js",js).catch(()=>{});libPut("leaflet.css",css).catch(()=>{})}
+    catch(e){document.getElementById("msg").textContent="The first start needs an internet connection (to fetch the map program). After that the map opens without one.";document.getElementById("src").textContent="No connection";return}
+  }
+  const st=document.createElement("style");st.textContent=css;document.head.prepend(st);
+  const sc=document.createElement("script");sc.textContent=js;document.head.appendChild(sc);
+  main();
+}
+boot();
+</script>
+</body>
+</html>
