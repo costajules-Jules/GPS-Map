@@ -43,6 +43,8 @@ html,body{margin:0;height:100%;background:#0b0f13;color:var(--ink);font:16px/1.4
 #bLoc[aria-pressed=true]{color:#fff;background:var(--acc)}
 #bar{left:calc(12px + var(--sl));right:calc(12px + var(--sr));bottom:calc(26px + var(--sb));padding:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #bFull{margin-left:auto}
+.btnlink{display:inline-flex;align-items:center;min-height:52px;padding:0 16px;border-radius:10px;border:1px solid var(--acc);color:var(--ink);background:#1a2128;text-decoration:none;font-weight:500}
+.btnlink[hidden]{display:none}
 button,select,input{font:inherit;font-size:16px;color:var(--ink);background:#1a2128;border:1px solid var(--edge);border-radius:10px;min-height:52px;padding:0 16px}
 button{cursor:pointer;display:inline-flex;align-items:center;gap:8px;touch-action:manipulation}
 button:active{background:#26303a}
@@ -175,6 +177,7 @@ svg{flex:none}
       <button id="bGo" class="go">Show on map</button>
     </div>
   </div>
+  <a id="bUsb" class="btnlink" href="laptop" hidden>USB GPS version</a>
   <button id="bFull">Full screen</button>
   <div id="msg" role="status"></div>
 </div>
@@ -712,6 +715,9 @@ function netNote(){if(!navigator.onLine)say("No connection - GPS still works, an
 window.addEventListener("offline",netNote);
 window.addEventListener("online",()=>say("Back online."));
 netNote();
+
+// ---- On a computer with Chrome/Edge (USB serial available), offer the laptop version ----
+if("serial" in navigator&&matchMedia("(pointer:fine)").matches)$("bUsb").hidden=false;
 
 // ---- Start ----
 startDevice();
