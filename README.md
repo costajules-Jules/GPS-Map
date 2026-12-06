@@ -1,12 +1,18 @@
-# GPS Street Map (tablet / phone)
+# GPS Street Map
 
-Live GPS street map for Android tablets and phones: My Location, track recording,
-KML save / load / email, snapshots, tap-for-distance, demo drive, and offline use.
+Live GPS street maps - static site, no build step.
+
+| Page | For | GPS |
+|---|---|---|
+| `/` | Android tablet / phone | The device's own GPS |
+| `/laptop` | Windows laptop, Chrome or Edge | USB serial GPS (NMEA), auto speed detection, remembered port |
+
+Both: street / satellite maps, My Location, track recording, KML save / load / email,
+snapshots with gallery, tap-for-distance, demo drive.
 
 ## Deploy
-Static site - no build step. Push this folder to a GitHub repo and import it in Vercel
-(Framework preset: Other). Vercel serves it over https, which the GPS needs.
+Push this folder to a GitHub repo and import it in Vercel (Framework preset: Other).
+Vercel serves it over https, which the GPS and the USB serial connection need.
 
 ## Offline
-Open it once with a connection, then use Chrome menu > Add to Home screen.
-Map squares you view are kept on the device (Map menu > Keep viewed map squares).
+Open each page once with a connection. The tablet page also keeps the map squares you view.

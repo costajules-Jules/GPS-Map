@@ -1,8 +1,8 @@
 // GPS Street Map - offline helper.
-// Keeps the page, manifest and icons so the app opens with no signal.
-// (Map squares and the map program are stored by the page itself.)
-const CACHE = "gpsmap-page-v1";
-const FILES = ["./", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
+// Keeps the pages (tablet "/" and laptop "/laptop"), manifest, icons and the map
+// library, so the app opens with no signal. Map squares are stored by the tablet page.
+const CACHE = "gpsmap-page-v2";
+const FILES = ["./", "./laptop", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -15,13 +15,23 @@ self.addEventListener("activate", e => {
 });
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
-  if (req.method !== "GET" || url.origin !== self.location.origin) return; // tiles etc. go straight out
-  if (req.mode === "navigate") {
-    // newest page when online, saved page when offline
-    e.respondWith(fetch(req).then(r => {
-      if (r.ok) caches.open(CACHE).then(c => c.put("./", r.clone()));
+  if (req.method !== "GET") return;
+  // map library (used by the laptop page): keep a copy
+  if (url.hostname === "unpkg.com") {
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(r => {
+      if (r.ok || r.type === "opaque") { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)); }
       return r;
-    }).catch(() => caches.match("./")));
+    })));
+    return;
+  }
+  if (url.origin !== self.location.origin) return;     // map squares etc. go straight out
+  const key = url.origin + url.pathname.replace(/\.html$/, "");
+  if (req.mode === "navigate") {
+    // newest page when online, saved copy of that page when offline
+    e.respondWith(fetch(req).then(r => {
+      if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(key, c)); }
+      return r;
+    }).catch(async () => (await caches.match(key)) || caches.match("./")));
     return;
   }
   e.respondWith(caches.match(req).then(hit => hit || fetch(req)));
